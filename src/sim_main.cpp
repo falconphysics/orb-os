@@ -31,6 +31,8 @@
 #include "theme_audio.h"
 #include "intel_view.h"
 #include "ticker_view.h"
+#include "printer_view.h"
+#include "bambu.h"
 #include "ticker.h"
 #include "app_shell.h"
 #include "app_theme.h"
@@ -681,6 +683,14 @@ static void sim_register_apps(lv_obj_t *radarScreen) {
                    tickerview::onPress, tickerview::onTurn, false,
                    tickerview::onEnter, tickerview::onExit, !theme_style::apps().ticker);
 #endif
+    // The Bambu printer, after the Ticker and before Settings, matching main.cpp and
+    // app_shell::APP_PRINTER. The simulator has no MQTT, so it shows a canned X1 print
+    // (bambu::simDemo) drawn through the same parser and view the device uses.
+    bambu::simDemo(0);
+    printerview::build();
+    app_shell::add(printerview::screen(), theme_style::names().printer,
+                   printerview::onPress, nullptr, false,
+                   printerview::onEnter, printerview::onExit, !theme_style::apps().printer);
     // After the Ticker, matching main.cpp. The selftests below address apps by index, so the
     // two lineups have to stay in the same order or the simulator stops standing in for the
     // device at exactly the moment someone is using it to check one.
@@ -819,10 +829,14 @@ int main(int argc, char **argv) {
     // it appears there because rows more than a quarter turn away were CLAMPED onto the top
     // of the dial instead of being dropped, so five of them drew on the same pixel.
     const char *setShot    = (argc >= 3 && strcmp(argv[1], "--settingsshot") == 0) ? argv[2] : NULL;
+    // --printershot <prefix> draws the Printer screen in each state bambu::simDemo() knows:
+    // an X1 mid-print, an A1 mini heating up from partial reports, paused, finished, idle,
+    // failed, and the three "nothing to show" sentences. <prefix>-<n>.bmp each.
+    const char *printerShot = (argc >= 3 && strcmp(argv[1], "--printershot") == 0) ? argv[2] : NULL;
     // --newsshot is headless but drives the KNOB, so it needs the full app lineup that only
     // interactive mode registers. It is the one capture that walks the shell rather than
     // putting a single screen up directly.
-    const bool  interactive = !shotPath && !gifPath && !updateShot && !readyShot && !bakeShot && !wifiShot && !knobShot && !windShot && !rockShot;
+    const bool  interactive = !shotPath && !gifPath && !updateShot && !readyShot && !bakeShot && !wifiShot && !knobShot && !windShot && !rockShot && !printerShot;
     (void)wxShot;   // live knob/app-shell only outside headless capture
     (void)setShot;
 
@@ -2039,6 +2053,20 @@ int main(int argc, char **argv) {
             lv_timer_handler(); lv_refr_now(NULL);
             snprintf(path, sizeof(path), "%s-7-password-letter", wifiShot);
             sim_save_frame(path);
+            run = false;
+        }
+        // 6 s, like --wifishot: at 1800 ms the boot splash on lv_layer_top still covers everything.
+        if (printerShot && now - start > 6000) {
+            lv_obj_t *scr = printerview::build();
+            lv_scr_load(scr);
+            char path[300];
+            for (int n = 0; bambu::simDemo(n); ++n) {
+                printerview::render();
+                for (int i = 0; i < 3; ++i) { lv_tick_inc(20); lv_timer_handler(); }
+                lv_refr_now(NULL);
+                snprintf(path, sizeof(path), "%s-%d.bmp", printerShot, n);
+                sim_save_frame(path);
+            }
             run = false;
         }
         if ((updateShot || readyShot || bakeShot) && !updateSaved && now - start > 1800) {

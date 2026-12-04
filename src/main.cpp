@@ -59,6 +59,8 @@
 #include "custom_apps.h"              // CUSTOM_APP_* — which apps a theme flash includes in the menu
 #include "spycam_view.h"             // Spy Cam: looping "security camera" flip-book
 #include "intel_view.h"
+#include "printer_view.h"           // the Bambu printer screen
+#include "bambu.h"                  // its cloud client: sign-in, MQTT, setup page state
 #include "ticker_view.h"
 #include "ticker.h"              // world headlines, read through the gateway
 #include <set>                       // audio: track which contacts are in range
@@ -84,6 +86,7 @@
 #include <esp_system.h>             // esp_reset_reason() for /health
 #include <SD.h>                     // /sdput: write theme files straight to the microSD
 #include <esp_heap_caps.h>          // largest-free-block metric (heap health)
+#include <initializer_list>         // ranged-for over the Bambu routes
 #include <esp_wifi.h>               // WiFi driver control (reset must survive the reboot)
 #include <nvs.h>                    // erase the driver's "nvs.net80211" namespace (WiFi reset)
 
@@ -565,6 +568,11 @@ static void adsb_task(void*) {
             // a kilobyte, so there is nothing to spread over several cycles. fetchStep() owns its own timing and returns immediately when
             // nothing is due, which is almost every pass through this loop.
             if (intelview::fetchStep()) g_intelDirty = true;
+            // The Bambu printer: the setup page's sign-in requests, and opening or closing the
+            // MQTT connection as the Printer screen comes and goes. Owns its own timing and
+            // returns at once when there is nothing to do. The reports themselves arrive on
+            // esp-mqtt's own task, not this one (see bambu.h).
+            bambu::step();
             // Quotes, through the same gateway and for the same reason. Well under a
             // kilobyte for a whole watchlist, so like the headlines there is nothing here
             // worth spreading over several passes; the step owns its own timing and returns
@@ -1724,6 +1732,7 @@ static const char ROOT_TAIL[] PROGMEM =
     "</dl></div>"
     "<div class=card>"
     "<a class=b href='/install'>Install a theme file</a>"
+    "<a class=b href='/printer'>Bambu printer</a>"
     // Upstream 2.16.64 guarded this link: with no OTA partition the page it points at
     // 404s, so advertising it is a lie. Preserved here because this function moved into a
     // PROGMEM literal in the same release — string-literal concatenation takes a #if
@@ -1754,6 +1763,95 @@ static void handleRoot() {
     g_web.sendContent(row, strlen(row));
     g_web.sendContent_P(ROOT_TAIL);
     g_web.sendContent("", 0);    // the zero-length chunk that ends a chunked body
+}
+
+// ----------------------------- Bambu printer setup -------------------------------------
+// The page that signs the Orb in to Bambu's cloud and picks which printer the Printer screen
+// watches. Every button posts a request and the page then polls /bambu/status: the requests
+// to Bambu are made by the network task (bambu::step), never inside these handlers, so a slow
+// answer from Bambu cannot stall the web server or the screen. The token Bambu returns stays
+// on the Orb and is never sent back to this page.
+static const char PRINTER_PAGE[] PROGMEM = R"HTML(<!DOCTYPE html><html><head><meta charset=utf-8>
+<meta name=viewport content='width=device-width,initial-scale=1'><title>The Orb - Printer</title><style>
+body{background:#f5f5f4;color:#2a2622;font-family:system-ui,-apple-system,sans-serif;margin:0 auto;padding:28px 20px;max-width:520px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}.sub{color:#7a7570;margin:0 0 22px}
+.card{background:#fff;border:1px solid #e0e0df;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+label{display:block;font-size:14px;color:#7a7570;margin:10px 0 4px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #d6d3d0;border-radius:8px;font:inherit}
+button{margin-top:12px;padding:11px 14px;border:0;border-radius:10px;background:#a65e3f;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.q{background:#fff;color:#2a2622;border:1px solid #d6d3d0}button:disabled{opacity:.5}
+.dev{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #eee}
+.dev:first-child{border-top:0}.dev small{color:#7a7570;display:block}.msg{font-size:15px;line-height:1.45}
+.err{color:#b3261e}small.n{color:#7a7570;display:block;margin-top:10px;line-height:1.5}a{color:#a65e3f}
+</style></head><body><h1>Bambu printer</h1><p class=sub>What the Orb's Printer screen watches</p>
+<div class=card><div id=msg class=msg>Loading...</div></div>
+<div class=card id=signin hidden><b>Sign in to Bambu</b>
+<label>Email</label><input id=em type=email autocomplete=username>
+<label>Password</label><input id=pw type=password autocomplete=current-password>
+<label>Account region</label><select id=rg><option value=0>Global</option><option value=1>China (bambulab.cn)</option></select>
+<button id=bs onclick="post('/bambu/signin',{email:em.value,password:pw.value,cn:rg.value});pw.value=''">Sign in</button>
+<small class=n>The password goes to Bambu once and is not stored. The Orb keeps the sign-in Bambu sends back,
+which lasts about three months. If you signed up with Google or Apple, set a password first in Bambu Handy
+(Account Security &gt; Change Password). Accounts that use an authenticator app need the token route below.</small>
+<details style=margin-top:14px><summary>Paste a token instead</summary>
+<small class=n>Sign in at <a href=https://makerworld.com target=_blank>makerworld.com</a> in a desktop browser, open the
+developer tools, find Cookies for makerworld.com, and copy the value named <b>token</b>.</small>
+<textarea id=tk rows=3></textarea>
+<button onclick="post('/bambu/token',{token:tk.value,cn:rg.value});tk.value=''">Use this token</button></details></div>
+<div class=card id=code hidden><b>Check your email</b><label>6-digit code</label>
+<input id=cd inputmode=numeric autocomplete=one-time-code maxlength=6>
+<button onclick="post('/bambu/code',{code:cd.value});cd.value=''">Continue</button></div>
+<div class=card id=devs hidden><b>Choose a printer</b><div id=dl></div></div>
+<div class=card id=acct hidden><button class=q onclick="post('/bambu/list',{})">Change printer</button>
+<button class=q onclick="if(confirm('Sign out and forget the Bambu sign-in?'))post('/bambu/signout',{})">Sign out</button></div>
+<small class=n><a href=/>Back to this Orb</a></small>
+<script>
+const $=id=>document.getElementById(id);
+const LINK={live:'Connected and receiving.',waiting:'Connected, asking the printer...',connecting:'Connecting...',
+ idle:'Connects while the Printer screen is showing.',printer_silent:'Connected, but the printer is not answering. Is it on?',
+ auth_failed:'Bambu refused the saved sign-in. Sign in again.',cloud_down:'Could not reach Bambu\'s cloud.',no_wifi:'The Orb is not on WiFi.'};
+function esc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function post(u,d){await fetch(u,{method:'POST',body:new URLSearchParams(d)});setTimeout(poll,600)}
+async function poll(){let s;try{s=await(await fetch('/bambu/status')).json()}catch(e){setTimeout(poll,3000);return}
+ const ph=s.phase;let m=esc(s.msg||'');
+ if(ph=='done'||(ph=='idle'&&s.printer))m='Watching <b>'+esc(s.printer)+'</b>. '+(LINK[s.link]||'');
+ else if(ph=='idle')m='Not signed in.';
+ $('msg').innerHTML=m;$('msg').className='msg'+(ph=='error'?' err':'');
+ $('signin').hidden=!(ph=='idle'&&!s.signedIn||ph=='error'||s.link=='auth_failed');
+ $('code').hidden=ph!='code';$('devs').hidden=ph!='choose';
+ $('acct').hidden=!(s.signedIn&&(ph=='done'||ph=='idle'||ph=='error'));
+ document.querySelectorAll('button').forEach(b=>b.disabled=ph=='busy');
+ if(ph=='choose')$('dl').innerHTML=s.devices.map(d=>'<div class=dev><div>'+esc(d.name||d.serial)+'<small>'+esc(d.model)+
+   (d.online?' &middot; online':' &middot; offline')+'</small></div><button onclick="post(\'/bambu/choose\',{serial:\''+esc(d.serial)+'\'})">Watch</button></div>').join('');
+ setTimeout(poll,ph=='busy'?800:4000)}
+poll();
+</script></body></html>)HTML";
+
+static void handlePrinterPage() { g_web.send_P(200, "text/html", PRINTER_PAGE); }
+
+static void handleBambuStatus() {
+    // Up to eight printers with names, plus a message: a couple of KB, built in PSRAM.
+    const size_t cap = 3072;
+    char *buf = (char *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!buf) { g_web.send(503, "text/plain", "busy"); return; }
+    const size_t n = bambu::setupJson(buf, cap);
+    g_web.sendHeader("Cache-Control", "no-store");
+    g_web.setContentLength(n);
+    g_web.send(200, "application/json", "");
+    g_web.sendContent(buf, n);
+    heap_caps_free(buf);
+}
+
+static void handleBambuPost() {
+    const String &u = g_web.uri();
+    const bool cn = g_web.arg("cn") == "1";
+    if      (u == "/bambu/signin")  bambu::setupSignIn(g_web.arg("email").c_str(), g_web.arg("password").c_str(), cn);
+    else if (u == "/bambu/code")    bambu::setupCode(g_web.arg("code").c_str());
+    else if (u == "/bambu/token")   bambu::setupToken(g_web.arg("token").c_str(), cn);
+    else if (u == "/bambu/list")    bambu::setupList();
+    else if (u == "/bambu/choose")  bambu::setupChoose(g_web.arg("serial").c_str());
+    else if (u == "/bambu/signout") bambu::setupSignOut();
+    g_web.send(204);
 }
 
 static void handleLegacyConfig() {
@@ -2745,6 +2843,7 @@ void setup() {
     // the line to put back.
     heap_caps_malloc_extmem_enable(512);
     tls_memory_begin();  // before WiFi/tasks: TLS allocations explicitly use PSRAM
+    bambu::begin();      // saved Bambu sign-in, before the network task can ask for it
 
     psram_mark("boot start");
     sdcard::begin();
@@ -2940,6 +3039,15 @@ void setup() {
                    tickerview::onPress, tickerview::onTurn, false,
                    tickerview::onEnter, tickerview::onExit, !theme_style::apps().ticker);  // turn steps the watchlist; onEnter takes the strip canvas only when the design curves it
 #endif
+    // The Bambu printer. Built on demand like News, ~25 LVGL objects. Entering it is what opens
+    // the cloud connection and leaving lets it go after a grace period, so a printer nobody is
+    // looking at costs no TLS session. Registered after News and the Ticker, before Settings,
+    // matching app_shell::APP_PRINTER and sim_main.cpp.
+    app_shell::addLazy(theme_style::names().printer,
+                       printerview::build, printerview::destroy,
+                       printerview::onPress, nullptr, false,
+                       printerview::onEnter, printerview::onExit, !theme_style::apps().printer);  // push asks the printer for a full status
+    psram_mark("after printerview (lazy)");
     // Settings is built the first time somebody opens it, not here. It was the single
     // largest holder of internal RAM on the device — 909 LVGL allocations and ~24 KB,
     // measured 2026-10-06 — for the screen reached least often, and internal RAM is the
@@ -3565,6 +3673,11 @@ void setup() {
         g_web.send(200, "text/plain", "ok");
     });
     g_web.on("/", handleRoot);
+    g_web.on("/printer", handlePrinterPage);                        // Bambu sign-in and printer choice
+    g_web.on("/bambu/status", handleBambuStatus);
+    for (const char *u : { "/bambu/signin", "/bambu/code", "/bambu/token", "/bambu/list",
+                           "/bambu/choose", "/bambu/signout" })
+        g_web.on(u, HTTP_POST, handleBambuPost);
     g_web.on("/legacy", handleLegacyConfig);   // the old configuration form, unadvertised
     g_web.on("/save", HTTP_POST, handleSave);
     g_web.on("/wifi", HTTP_POST, handleWifi);

@@ -96,6 +96,7 @@ namespace app_shell {
 #if !APPS_LAUNCH_ONE
         APP_TICKER,
 #endif
+        APP_PRINTER,      // Bambu printer status (printer_view.cpp). Not gated by launch one.
         APP_SETTINGS,
         APP_COUNT,
     };

@@ -1103,6 +1103,7 @@ void load() {
                 if (a["surveillance"].is<bool>()) s_apps.surveillance = a["surveillance"].as<bool>();
                 if (a["headlines"].is<bool>())    s_apps.headlines    = a["headlines"].as<bool>();
                 if (a["ticker"].is<bool>())       s_apps.ticker       = a["ticker"].as<bool>();
+                if (a["printer"].is<bool>())      s_apps.printer      = a["printer"].as<bool>();
             }
             // Display labels. Purely cosmetic: they never affect which folder is read or
             // which app is which, so a theme can rename Flight Tracker freely.
@@ -1119,6 +1120,7 @@ void load() {
                     { "surveillance", s_names.surveillance, sizeof(s_names.surveillance) },
                     { "headlines",    s_names.headlines,    sizeof(s_names.headlines)    },
                     { "ticker",       s_names.ticker,       sizeof(s_names.ticker)       },
+                    { "printer",      s_names.printer,      sizeof(s_names.printer)      },
                     { "settings",     s_names.settings,     sizeof(s_names.settings)     },
                 };
                 for (auto &m : map) {

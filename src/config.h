@@ -203,6 +203,19 @@ static const float RANGE_STEPS_KM[] = {10.0f, 20.0f, 30.0f, 50.0f, 100.0f};
 // at all nine call sites, which would be a large diff to say one small thing.
 #define ADSB_USER_AGENT     ORB_USER_AGENT
 #define ADSB_HTTPS_INSECURE 1               // 1 = setInsecure() (hobby). 0 = verify with SDK root CA bundle.
+// ---- Bambu printer (bambu_client.cpp, printer_view.cpp) ----------------------------------
+// Unlike the public feeds above, this connection carries an account token, so it is
+// verified against the SDK's root CA bundle and there is deliberately no insecure switch.
+#define BAMBU_API_US        "api.bambulab.com"
+#define BAMBU_API_CN        "api.bambulab.cn"
+#define BAMBU_MQTT_US       "us.mqtt.bambulab.com"
+#define BAMBU_MQTT_CN       "cn.mqtt.bambulab.com"
+#define BAMBU_CLIENT_NAME   "TheOrbOS"     // our own name to Bambu, never a slicer's
+#define BAMBU_GRACE_MS      60000UL        // keep the connection this long after leaving the screen
+#define BAMBU_SILENT_MS     20000UL        // asked for status and heard nothing: say so
+#define BAMBU_PUSHALL_MIN_MS 60000UL       // a knob press asks for a full status at most this often
+#define BAMBU_RX_MAX        (96 * 1024)    // largest report reassembled; an X1 with AMS is ~15-25 KB
+#define BAMBU_STALE_MS      120000UL       // show "updated N min ago" past this
 // TCP connection/read budgets; the TLS handshake has a separate 10 s limit.
 #define ADSB_CONNECT_MS     5000
 #define ADSB_READ_MS        20000

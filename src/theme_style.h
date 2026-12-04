@@ -648,6 +648,8 @@ struct Apps {
     bool surveillance = true;
     bool headlines    = true;   // world headlines, fetched through the gateway
     bool ticker       = true;   // stock ticker, through the same gateway
+    bool printer      = true;   // Bambu printer status (printer_view.cpp); shows a sign-in
+                                // prompt until a printer is chosen at theorb.local
 };
 
 // ---- the Stock Ticker -------------------------------------------------------
@@ -751,6 +753,7 @@ struct Names {
     // (the empty string, which is what Studio saves unless someone types a name) pick this
     // up, which is why changing it here changes every stock theme and overrides nobody.
     char headlines[20]    = "News";         // key `headlines` -> intel_view.cpp
+    char printer[20]      = "Printer";      // key `printer` -> printer_view.cpp
     char settings[20]     = "Settings";      // renameable, but never hideable
 };
 
