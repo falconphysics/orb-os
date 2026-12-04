@@ -1,11 +1,16 @@
-name: Build firmware
+name: Build firmware and publish the web flasher
 
-# Builds the ESP32-S3 firmware and merges it into a single flashable binary,
-# then attaches that binary to the run so it can be downloaded from the
-# Actions tab.
+# On every push to main: build the ESP32-S3 firmware, then publish web/flash/ plus the
+# firmware files to GitHub Pages, so the Orb can be flashed from Chrome or Edge at
+# https://<owner>.github.io/<repo>/ with no PlatformIO on the computer.
 #
-# No GitHub Pages deploy: the web flasher for this project is Orb Studio,
-# hosted separately on Cloudflare.
+# One-time setup in the repository: Settings > Pages > Build and deployment > Source:
+# "GitHub Actions".
+#
+# The page writes FOUR files at their own offsets, not one merged image. A merged image
+# starting at 0x0 is padded with 0xFF across the gap at 0x9000-0xDFFF, which is the nvs
+# partition: flashing it would erase the saved WiFi network and the Bambu sign-in every
+# time. Written separately, nvs and the themeart partition are never touched.
 
 on:
   push:
@@ -14,9 +19,11 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: build-firmware
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -37,29 +44,37 @@ jobs:
             ~/.cache/pip
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
 
-      - name: Install PlatformIO + esptool
-        run: pip install platformio esptool
+      - name: Install PlatformIO
+        run: pip install platformio
 
       - name: Build firmware
         run: pio run -e esp32-s3-amoled-175
 
-      - name: Merge into a single flashable binary
+      - name: Assemble the site
         run: |
           B=.pio/build/esp32-s3-amoled-175
           BOOT_APP0="$(find "$HOME/.platformio/packages" -name boot_app0.bin -path '*framework-arduinoespressif32*' | head -1)"
-          mkdir -p site
+          mkdir -p site/firmware
           cp web/flash/index.html web/flash/manifest.json site/
-          # stamp the flasher page + manifest with the firmware version being built
-          VER=$(grep -oE 'FW_VERSION "[0-9.]+"' src/config.h | grep -oE '[0-9.]+' | head -1)
-          sed -i "s/__FWVER__/${VER:-dev}/g" site/index.html site/manifest.json
-          python -m esptool --chip esp32s3 merge_bin -o site/TheOrbOS-esp32s3.bin \
-            --flash_mode dio --flash_freq 80m --flash_size 16MB \
-            0x0     "$B/bootloader.bin" \
-            0x8000  "$B/partitions.bin" \
-            0xe000  "$BOOT_APP0" \
-            0x10000 "$B/firmware.bin"
+          cp "$B/bootloader.bin" "$B/partitions.bin" "$B/firmware.bin" site/firmware/
+          cp "$BOOT_APP0" site/firmware/boot_app0.bin
+          # Stamp the page and the manifest with the version being built. Any string, so a
+          # fork's own suffix ("2.18.01-printer.1") comes through intact.
+          VER=$(sed -nE 's/^#define FW_VERSION "([^"]+)".*/\1/p' src/config.h | head -1)
+          SHA=$(git rev-parse --short HEAD)
+          sed -i "s/__FWVER__/${VER:-dev}/g; s/__SHA__/${SHA}/g" site/index.html site/manifest.json
+          ls -l site site/firmware
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: firmware
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

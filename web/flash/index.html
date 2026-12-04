@@ -37,32 +37,35 @@
 <body>
   <div class="radar"></div>
   <h1>The Orb OS</h1>
-  <div class="sub">Live ADS-B aircraft radar · Waveshare ESP32-S3-Touch-AMOLED-1.75</div>
+  <div class="sub">Clock · flight tracker · news · Bambu printer status<br>Waveshare ESP32-S3-Touch-AMOLED-1.75</div>
 
   <div class="card">
-    <p style="margin-top:0">Flash the firmware straight from your browser — no toolchain, no PlatformIO.</p>
+    <p style="margin-top:0">Flash the firmware straight from your browser: no toolchain, no PlatformIO.</p>
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">⚡ Install The Orb OS</button>
-      <span slot="unsupported">Use Chrome or Edge on desktop (Web Serial required).</span>
+      <span slot="unsupported">Use Chrome or Edge on a desktop or laptop (Web Serial required).</span>
       <span slot="not-allowed">Serve this page over HTTPS to flash.</span>
     </esp-web-install-button>
-    <div class="ver">Installs firmware <b>v__FWVER__</b></div>
+    <div class="ver">Installs firmware <b>v__FWVER__</b> · build __SHA__</div>
   </div>
 
   <div class="card">
     <ol>
-      <li>Plug the board into your computer with a <b>USB-C data cable</b>.</li>
-      <li>Click <b>Install</b> and pick the <code>USB JTAG/serial</code> (or <code>USB Serial</code>) port.</li>
-      <li>Choose <b>Erase device + Install</b> on first flash.</li>
-      <li>When it reboots, join the <b>The Orb Setup</b> WiFi from your phone to enter your network and home location.</li>
-      <li>Fine-tune anything later at <code>http://theorb.local/</code>.</li>
+      <li>Plug the Orb into this computer with a <b>USB-C data cable</b>.</li>
+      <li>Click <b>Install</b> and pick the <code>USB JTAG/serial</code> port. If none appears, hold <b>BOOT</b>, tap <b>RESET</b>, and try again.</li>
+      <li>Updating is safe to repeat: only the firmware is written, so the Orb keeps its WiFi, its themes and its Bambu sign-in.</li>
+      <li>First time on WiFi? The Orb asks for your network on its own screen (or join <b>The Orb Setup</b> from a phone).</li>
+      <li>To watch a printer, open <code>http://theorb.local/printer</code> and sign in to Bambu.</li>
     </ol>
   </div>
 
   <div class="note">
-    Educational / non-commercial project · data from airplanes.live &amp; adsbdb.com<br>
-    More about the Orb: <a href="https://zionbrock.com/orb">zionbrock.com/orb</a><br>
-    Built on Capsule Radar by Quique Tortosa · MIT licensed
+    Firmware files: <a href="firmware/firmware.bin">firmware.bin</a> at 0x10000 ·
+    <a href="firmware/bootloader.bin">bootloader</a> 0x0 · <a href="firmware/partitions.bin">partitions</a> 0x8000 ·
+    <a href="firmware/boot_app0.bin">boot_app0</a> 0xe000<br>
+    The Orb OS by Zion Brock, built on Capsule Radar by Quique Tortosa · MIT licensed ·
+    <a href="https://zionbrock.com/orb">zionbrock.com/orb</a><br>
+    This build adds the Printer screen. Aircraft data from adsb.lol and adsb.fi · map data © OpenStreetMap contributors
   </div>
 </body>
 </html>

@@ -9,6 +9,13 @@
 Firmware for **The Orb**, a round-AMOLED desk instrument: a clock, a live flight tracker
 and a news screen, all dressed by SD-card themes designed in Orb Studio.
 
+> **This copy adds a Printer screen** that shows a Bambu Lab printer's progress, temperatures,
+> layer and time left, read through Bambu's cloud. Sign in at `http://theorb.local/printer`.
+> Flash it from the browser at **https://falconphysics.github.io/orb-os/** (built automatically
+> from `main` by `.github/workflows/webflasher.yml`). Orb Studio's Flash button installs the
+> upstream firmware instead, which does not have the Printer screen.
+> Upstream: [Ziplock78/orb-os](https://github.com/Ziplock78/orb-os).
+
 The name stands for Occasionally Relevant Ball: open firmware, open themes, occasionally
 relevant.
 
